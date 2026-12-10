@@ -1,84 +1,50 @@
 # Smart Queue API
 
-A simple queue management REST API built with Node.js and SQLite.
+A queue management REST API built with Java, Spring Boot, JDBC, and SQLite.
 
-## Technologies
+## Requirements
 
-- Node.js 22+ (HTTP server)
-- Built-in `node:sqlite` database module
-- SQLite database
-- Node.js built-in test runner
+- Java 21
+- Maven 3.9+
 
-No third-party runtime dependencies are required.
+## Run
 
-## Features
+```powershell
+mvn spring-boot:run
+```
 
-- Add a customer to the queue
-- List waiting customers
-- Return a customer's queue position
-- Call the next customer
-- Remove a customer
-- Customer statuses: `Waiting`, `Serving`, `Completed`
+The API listens on `http://localhost:3000`. SQLite creates `queue.db` in the project directory on first start. To use a different file or port:
 
-## API Endpoints
+```powershell
+$env:DB_PATH = "C:\data\queue.db"
+$env:PORT = "8080"
+mvn spring-boot:run
+```
+
+## API
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/api/queue` | Add customer; body: `{"name":"Ali"}` |
+| `POST` | `/api/queue` | Add a customer (`{"name":"Ali"}`) |
 | `GET` | `/api/queue` | List waiting customers |
-| `GET` | `/api/queue/{id}` | Get customer and queue position |
-| `POST` | `/api/queue/next` | Call the next waiting customer |
+| `GET` | `/api/queue/{id}` | Get customer and waiting position |
+| `POST` | `/api/queue/next` | Call the next customer |
 | `DELETE` | `/api/queue/{id}` | Remove a customer |
 
-Example:
-
-```bash
-curl -X POST http://localhost:3000/api/queue \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Ali"}'
-```
+Customer statuses are `Waiting`, `Serving`, and `Completed`. Queue positions are returned for customers who are still waiting.
 
 ## Database
 
-SQLite is used by default and stored at `queue.db` in the project root. The table is created automatically at startup.
+SQLite stores customer records in the `customers` table. The schema and index are created from `src/main/resources/schema.sql` when the application starts.
 
-The following schema is used:
+## Concurrent `/next` requests
 
-```sql
-CREATE TABLE customers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  createdAt TEXT NOT NULL,
-  status TEXT NOT NULL
-);
+`callNext` runs inside a database transaction. SQLite is configured for `IMMEDIATE` transactions with a busy timeout, so a request obtains the write lock before selecting a waiting customer. Concurrent requests are serialized: one request marks the first customer `Serving` before the next request can select its customer.
+
+## Tests
+
+```powershell
+mvn test
 ```
 
-Set `DB_PATH` to use another database file:
-
-```bash
-DB_PATH=./data/queue.db npm start
-```
-
-## Running Locally
-
-Requirements: Node.js 22 or newer.
-
-```bash
-npm start
-```
-
-The API starts at `http://localhost:3000`. Use `PORT` to change the port:
-
-```bash
-PORT=8080 npm start
-```
-
-Run tests:
-
-```bash
-npm test
-```
-
-## Concurrency for `/api/queue/next`
-
-Calling `/next` uses a SQLite transaction with `BEGIN IMMEDIATE`. This serializes callers and gives each request exclusive write access until the next waiting customer is selected and marked `Serving`. As a result, two simultaneous calls can never return the same customer. If no waiting customer exists, the API returns `404`.
+The tests cover the API endpoints, queue positions, status transitions, validation, deletion, and simultaneous `/next` calls.
